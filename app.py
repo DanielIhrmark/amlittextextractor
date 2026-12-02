@@ -1,155 +1,85 @@
 
 import streamlit as st
-import requests
-import trafilatura
 import re
-from urllib.parse import urlparse
-from bs4 import BeautifulSoup
+import unicodedata
 
 st.set_page_config(
     page_title="Short Story to TXT",
-    layout="centered"
+    layout="wide"
 )
-
-
-def extract_story(url):
-
-    # Validate the URL
-    parsed = urlparse(url)
-
-    if (
-        parsed.scheme != "https"
-        or parsed.hostname not in [
-            "americanliterature.com",
-            "www.americanliterature.com"
-        ]
-    ):
-        raise ValueError(
-            "Please enter a valid American Literature URL."
-        )
-
-    # Retrieve the selected page
-    response = requests.get(
-        url,
-        timeout=30,
-        allow_redirects=False
-    )
-    response.raise_for_status()
-
-    if response.is_redirect:
-        raise ValueError("Please enter the final story URL.")
-
-    html = response.text
-
-    # Extract the story title
-    soup = BeautifulSoup(html, "html.parser")
-    heading = soup.find("h1")
-
-    title = (
-        heading.get_text(" ", strip=True)
-        if heading else "Short story"
-    )
-
-    # Extract the primary textual content
-    text = trafilatura.extract(
-        html,
-        include_comments=False,
-        include_tables=False,
-        include_links=False,
-        include_images=False,
-        favor_recall=True
-    )
-
-    if not text:
-        raise ValueError(
-            "No story text could be extracted."
-        )
-
-    # Normalize whitespace
-    text = text.replace("\xa0", " ").strip()
-
-    return title, text
-
-
-def create_filename(title):
-
-    filename = re.sub(r"[^\w\s-]", "", title)
-    filename = re.sub(r"\s+", "_", filename)
-
-    return filename.lower() + ".txt"
-
-
-# Student interface
 
 st.title("Short Story to TXT")
 
 st.markdown("""
-Convert a short story into a plain-text file
-for analysis in **AntConc**.
+Convert a short story into a UTF-8 text file
+for analysis in AntConc.
 
-1. Find a short story on American Literature.
-2. Copy the address of the story.
-3. Paste the address below.
-4. Extract and download the text.
+1. Open your chosen short story in your browser.
+2. Copy the story or the entire page.
+3. Paste the content below.
+4. Clean and preview the text.
+5. Download the TXT file.
 """)
 
-url = st.text_input(
-    "Short story URL",
-    placeholder="https://americanliterature.com/..."
+title = st.text_input("Story title")
+
+raw_text = st.text_area(
+    "Paste the copied text here",
+    height=300
 )
 
-if st.button("Extract story", type="primary"):
+def clean_text(text):
 
-    st.session_state.pop("story", None)
-    st.session_state.pop("title", None)
+    # Normalize Unicode characters
+    text = unicodedata.normalize("NFC", text)
 
-    if not url.strip():
-        st.warning("Please enter a URL.")
+    # Replace non-breaking spaces
+    text = text.replace("\xa0", " ")
 
-    else:
-        try:
-            with st.spinner("Extracting story..."):
+    # Normalize line endings
+    text = text.replace("\r\n", "\n")
+    text = text.replace("\r", "\n")
 
-                title, text = extract_story(url.strip())
+    # Remove invisible characters
+    text = text.replace("\u200b", "")
+    text = text.replace("\ufeff", "")
 
-                st.session_state["title"] = title
-                st.session_state["story"] = text
+    # Remove excessive horizontal whitespace
+    text = re.sub(r"[ \t]+", " ", text)
 
-        except Exception as e:
-            st.error(f"Could not extract the story: {e}")
+    # Remove excessive blank lines
+    text = re.sub(r"\n{3,}", "\n\n", text)
+
+    return text.strip()
 
 
-# Display the extracted story
+if st.button("Prepare text", type="primary"):
+    st.session_state["cleaned_text"] = clean_text(raw_text)
 
-if "story" in st.session_state:
+if "cleaned_text" in st.session_state:
 
-    st.success("Text extracted successfully.")
-
-    title = st.text_input(
-        "Story title",
-        key="title"
-    )
+    st.subheader("Preview and edit")
 
     text = st.text_area(
-        "Preview and edit the story",
-        key="story",
-        height=450
+        "Remove any remaining unwanted content",
+        key="cleaned_text",
+        height=500
     )
 
-    col1, col2 = st.columns(2)
+    col1, col2, col3 = st.columns(3)
 
     col1.metric("Words", len(text.split()))
     col2.metric("Characters", len(text))
+    col3.metric("Lines", len(text.splitlines()))
+
+    filename = re.sub(r"[^\w\s-]", "", title)
+    filename = re.sub(r"\s+", "_", filename.strip())
+    filename = filename.lower() or "short_story"
 
     st.download_button(
-        label="Download TXT file",
+        "Download UTF-8 TXT",
         data=text.encode("utf-8"),
-        file_name=create_filename(title),
+        file_name=filename + ".txt",
         mime="text/plain; charset=utf-8",
         type="primary"
-    )
-
-    st.caption(
-        "The downloaded file can be opened "
-        "directly in AntConc using UTF-8 encoding."
     )
